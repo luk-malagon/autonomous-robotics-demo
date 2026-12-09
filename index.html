@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistemas robóticos autónomos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif}main{width:min(1120px,92vw);margin:2rem auto}h1,h2,p{margin:0 0 .7rem}h1{font-size:clamp(1.9rem,5vw,3.3rem);line-height:1.12}h2{font-size:1.15rem}button,input,select{font:inherit}button,select{cursor:pointer}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e36a36;outline-offset:3px}.notice{font-size:.86rem;margin-bottom:1.2rem}.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}.panel{min-width:0}pre{overflow:auto}canvas{max-width:100%;height:auto}
+body{background:#eef3e9;color:#1b3025}main{max-width:920px}.notice{color:#435e4b}.layout{display:grid;grid-template-columns:minmax(250px,1.6fr) minmax(220px,1fr);gap:1.3rem;align-items:start}.map{background:#233c30;padding:1rem;border-radius:4px;color:white}.map p{margin:.6rem 0 0;font-size:.9rem}.panel{background:#fafcf8;border:1px solid #afc1ac;padding:1rem}.cell{width:100%;aspect-ratio:1;border:1px solid #b8c9b5;background:#d7e6d2;color:#213b2f;padding:0;font-weight:750;border-radius:3px}.cell:disabled{opacity:1}.wall{background:#53645a;color:white}.bot{background:#f9b54d;border-color:#f9b54d}.goal{background:#c7ee8f}.trail{box-shadow:inset 0 0 0 3px #619d78}#grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}button{background:#fafcf8;border:1px solid #6e8a73;padding:.4rem .65rem;border-radius:4px;color:#213b2f}#run{background:#284d37;color:white}dl{display:grid;grid-template-columns:auto 1fr;gap:.35rem .7rem}dd{margin:0;font-weight:700}hr{border:0;border-top:1px solid #bdccba;margin:1rem 0}fieldset{border:0;padding:0;margin:0 0 .9rem}label{display:block}@media(max-width:690px){.layout{grid-template-columns:1fr}}
+
+</style>
+<main>
+<h1>Sistemas robóticos autónomos</h1>
+<p class="notice">Demo de portafolio con información limitada · Entorno virtual de navegación.</p>
+<div class="layout">
+<section class="map"><h2>Mapa de navegación</h2><div id="grid" aria-label="Cuadrícula editable"></div><p>R · Robot &nbsp; M · Meta &nbsp; × · Obstáculo &nbsp; ▫ · Ruta prevista</p></section>
+<section class="panel"><h2>Control de misión</h2><fieldset><legend>Acción al tocar el mapa</legend><label><input type="radio" name="tool" value="wall" checked> Editar obstáculos</label><label><input type="radio" name="tool" value="goal"> Mover la meta</label></fieldset>
+<div class="row"><button id="run">Iniciar misión</button><button id="step">Un paso</button><button id="reset">Volver al inicio</button></div>
+<hr><h2>Lectura de sensores</h2><dl><dt>Orientación</dt><dd id="heading"></dd><dt>Frente</dt><dd id="front"></dd><dt>Izquierda</dt><dd id="left"></dd><dt>Derecha</dt><dd id="right"></dd><dt>Movimientos</dt><dd id="moves"></dd></dl><p id="state" role="status">Configura el mapa y prueba la ruta calculada.</p></section>
+</div></main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+const walls=new Set([10,11,12,20,28,29,44,45,46]);
+const start=0, directions=['Norte','Este','Sur','Oeste'];
+let robot=start, goal=63, heading=1, moves=0, timer;
+function neighbor(position,direction){
+ if(direction===0)return position>=8?position-8:-1;
+ if(direction===1)return position%8<7?position+1:-1;
+ if(direction===2)return position<56?position+8:-1;
+ return position%8?position-1:-1;
+}
+function plan(){
+ const previous=new Map([[robot,null]]), queue=[robot];
+ for(const current of queue){
+  if(current===goal){
+   const path=[];
+   for(let p=current;p!==null;p=previous.get(p))path.unshift(p);
+   return path;
+  }
+  for(let direction=0;direction<4;direction++){
+   const next=neighbor(current,direction);
+   if(next>=0&&!walls.has(next)&&!previous.has(next)){previous.set(next,current);queue.push(next)}
+  }
+ }
+ return [];
+}
+for(let i=0;i<64;i++){
+ const cell=document.createElement('button');cell.type='button';
+ cell.onclick=()=>{
+  if(timer||i===robot||i===start)return;
+  const tool=document.querySelector('input[name="tool"]:checked').value;
+  if(tool==='goal'){if(walls.has(i)){ $('state').textContent='Elige una casilla libre para la meta.';return }goal=i}
+  else if(i!==goal){if(walls.has(i))walls.delete(i);else walls.add(i)}
+  $('state').textContent=plan().length?'Ruta actualizada.':'El mapa bloquea el acceso a la meta.';draw();
+ };
+ $('grid').append(cell);
+}
+function sensor(direction){
+ const cell=neighbor(robot,direction);
+ return cell<0?'Borde':walls.has(cell)?'Obstáculo':'Libre';
+}
+function draw(){
+ const path=new Set(plan());
+ [...$('grid').children].forEach((cell,i)=>{
+  const type=i===robot?'bot':i===goal?'goal':walls.has(i)?'wall':path.has(i)?'trail':'';
+  cell.className='cell '+type;cell.textContent={bot:'R',goal:'M',wall:'×'}[type]||'';
+  cell.disabled=Boolean(timer)||i===robot||i===start;
+  cell.setAttribute('aria-label',({bot:'Robot',goal:'Meta',wall:'Obstáculo',trail:'Ruta prevista'}[type]||'Libre')+', fila '+(Math.floor(i/8)+1)+', columna '+(i%8+1));
+ });
+ $('heading').textContent=directions[heading];
+ $('front').textContent=sensor(heading);$('left').textContent=sensor((heading+3)%4);$('right').textContent=sensor((heading+1)%4);
+ $('moves').textContent=moves;$('step').disabled=Boolean(timer)||robot===goal;
+ $('run').disabled=robot===goal;$('run').textContent=timer?'Pausar':'Iniciar misión';
+}
+function pause(){clearInterval(timer);timer=undefined}
+function advance(){
+ const path=plan();
+ if(path.length<2){pause();$('state').textContent=robot===goal?'Meta alcanzada.':'Misión detenida. No hay ruta disponible.';draw();return}
+ heading=[0,1,2,3].find(direction=>neighbor(robot,direction)===path[1]);robot=path[1];moves++;
+ if(robot===goal){pause();$('state').textContent='Meta alcanzada en '+moves+(moves===1?' movimiento.':' movimientos.')}
+ else $('state').textContent=timer?'Misión en curso.':'Paso completado.';
+ draw();
+}
+$('run').onclick=()=>{
+ if(timer){pause();$('state').textContent='Misión en pausa.';draw();return}
+ timer=setInterval(advance,300);advance();
+};
+$('step').onclick=advance;
+$('reset').onclick=()=>{pause();robot=start;heading=1;moves=0;$('state').textContent='Robot en el inicio.';draw()};
+draw();
+</script>
+</html>
